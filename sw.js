@@ -1,6 +1,6 @@
 // Service worker MudaVerse: membuat website bisa dipasang (PWA) dan tetap terbuka saat sinyal lemah.
 // Data permainan (Firebase) TIDAK disimpan di cache — selalu langsung ke server.
-const CACHE = 'mudaverse-202612100612';
+const CACHE = 'mudaverse-202612101040';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const LIBS = /^https:\/\/(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|unpkg\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|www\.gstatic\.com\/firebasejs)\//;
 

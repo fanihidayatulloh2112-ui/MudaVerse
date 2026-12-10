@@ -743,6 +743,7 @@
                 <span>👥</span>
                 <span><b id="w3d-online-count">0</b> teman sekelas di dunia ini</span>
             </div>
+            <button type="button" id="w3d-netwarn" onclick="world3d.netHelp()" class="hidden glass-panel rounded-xl px-3 py-2 text-[11px] text-amber-200 font-bold text-left shadow-lg" style="border:2px solid #f59e0b;max-width:320px;"></button>
         </div>
 
         <div class="absolute top-3 right-3 z-20 flex flex-wrap justify-end gap-1.5 sm:gap-2 max-w-[55vw]">
@@ -3431,7 +3432,8 @@ Jawaban: B</pre>
         const USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
 
         const fb = {
-            on: false, uid: null, isGuru: false, account: null, rooms: new Set(),
+            on: false, uid: null, isGuru: false, account: null, rooms: new Set(), rtEver: false, rtUp: false, rtErr: '', rtSince: 0,
+            rtFail(e) { const m = String((e && (e.code || e.message)) || e || ''); if (m) { this.rtErr = m; console.warn('MudaVerse Realtime Database:', m); } },
             tab: Math.random().toString(36).slice(2, 8),
             emailOf(username) { return String(username).trim().toLowerCase() + '@pengguna.eduquest'; },
             async init() {
@@ -3452,7 +3454,8 @@ Jawaban: B</pre>
                         D.connectDatabaseEmulator(this.rt, '127.0.0.1', 9000);
                     }
                     // Sambungan terputus lalu tersambung lagi: daftarkan ulang kehadiran pemain.
-                    D.onValue(D.ref(this.rt, '.info/connected'), s => { if (s.val() === true) this.rooms.forEach(r => r._rejoin()); });
+                    this.rtSince = Date.now();
+                    D.onValue(D.ref(this.rt, '.info/connected'), s => { this.rtUp = s.val() === true; if (this.rtUp) { this.rtEver = true; this.rooms.forEach(r => r._rejoin()); } });
                     this.on = true;
                     return true;
                 } catch (e) {
@@ -3500,8 +3503,8 @@ Jawaban: B</pre>
                 const room = {
                     _rejoin() {
                         if (!joined) return;
-                        D.onDisconnect(myRef).remove().catch(() => {});
-                        D.set(myRef, clean(last)).catch(() => {});
+                        D.onDisconnect(myRef).remove().catch(e => fb.rtFail(e));
+                        D.set(myRef, clean(last)).catch(e => fb.rtFail(e));
                     },
                     presence(patch) {
                         const next = clean({ ...last, ...(patch || {}) });
@@ -3511,10 +3514,10 @@ Jawaban: B</pre>
                         if (!joined) {
                             joined = true;
                             fb.rooms.add(room);
-                            D.onDisconnect(myRef).remove().catch(() => {});
-                            return D.set(myRef, next);
+                            D.onDisconnect(myRef).remove().catch(e => fb.rtFail(e));
+                            return D.set(myRef, next).then(() => { fb.rtErr = ''; }, e => { fb.rtFail(e); throw e; });
                         }
-                        return Object.keys(diff).length ? D.update(myRef, diff) : Promise.resolve();
+                        return Object.keys(diff).length ? D.update(myRef, diff).catch(e => { fb.rtFail(e); throw e; }) : Promise.resolve();
                     },
                     onPeers(cb, err) {
                         const off = D.onValue(D.ref(rt, base), s => {
@@ -3522,7 +3525,7 @@ Jawaban: B</pre>
                             list = Object.entries(v).filter(([, p]) => p && typeof p === 'object')
                                 .map(([k, p]) => ({ peer: k, presence: p, sameTab: k === key, kind: 'viewer', guest: false }));
                             try { cb({ peers: list }); } catch (e) { console.warn(e); }
-                        }, e => { if (err) err(e); });
+                        }, e => { fb.rtFail(e); if (err) err(e); });
                         offs.push(off);
                         return off;
                     },
@@ -7785,6 +7788,31 @@ Jawaban: B</pre>
 
             netAvatars: new Map(),
             netTimer: 0,
+            netStatus() {
+                if (!net.room) return { ok: false, short: '📱 Mode perangkat — teman tidak terlihat (ketuk)', long: 'Aplikasi sedang TIDAK tersambung ke server online, jadi pemain lain tidak bisa terlihat.\n\nPastikan: (1) dibuka dari website MudaVerse atau aplikasi Android dengan internet, bukan file HTML dari WhatsApp/pratinjau; (2) masuk memakai akun yang didaftarkan (bukan tombol Demo).' };
+                if (!fb.on) return { ok: true };
+                const e = (fb.rtErr || '').toLowerCase();
+                if (/permission|denied/.test(e)) return { ok: false, short: '⚠️ Server dunia menolak akses (ketuk)', long: 'Realtime Database menolak data posisi pemain (permission denied).\n\nArtinya ATURAN (Rules) Realtime Database belum dipasang. Buka console.firebase.google.com → Realtime Database → tab Rules, tempel aturan dari panduan, lalu Publish.' };
+                if (!fb.rtEver && Date.now() - fb.rtSince > 8000) return { ok: false, short: '⚠️ Belum tersambung ke server dunia (ketuk)', long: 'Aplikasi tidak bisa tersambung ke Realtime Database Firebase.\n\nKemungkinan: Realtime Database belum dibuat di proyek eduquest-c0a04, dibuat di lokasi selain Singapore (asia-southeast1), atau internet sedang lemah/diblokir jaringan sekolah.' + (e ? '\n\nPesan server: ' + fb.rtErr : '') };
+                if (e) return { ok: false, short: '⚠️ Gangguan server dunia (ketuk)', long: 'Realtime Database mengirim pesan: ' + fb.rtErr };
+                return { ok: true };
+            },
+            netPaint() {
+                const w = document.getElementById('w3d-netwarn'); if (!w) return;
+                const st = this.netStatus();
+                w.classList.toggle('hidden', st.ok);
+                if (!st.ok) w.textContent = st.short;
+                if (!st.ok && !this._netWarned && this.running) { this._netWarned = true; ui.toast(st.short.replace(' (ketuk)', ''), 'error'); }
+            },
+            netHelp() {
+                const st = this.netStatus(); if (!st.ok) {
+                    const m = document.getElementById('confirm-message'), ok = document.getElementById('confirm-ok-btn'), no = document.getElementById('confirm-cancel-btn');
+                    const okText = ok.textContent;
+                    ui.confirm('Kenapa teman tidak terlihat?', st.long, () => {});
+                    m.style.whiteSpace = 'pre-line'; ok.textContent = 'Mengerti'; no.style.display = 'none';
+                    const done = ok.onclick; ok.onclick = () => { m.style.whiteSpace = ''; ok.textContent = okText; no.style.display = ''; done(); };
+                }
+            },
             syncPeers(peers) {
                 if (!this.scene) return;
                 const seen = new Set();
@@ -7813,6 +7841,7 @@ Jawaban: B</pre>
                     a.m = !!pr.m;
                 });
                 this.netAvatars.forEach((a, k) => { if (!seen.has(k)) { this.scene.remove(a.mesh); this.netAvatars.delete(k); } });
+                this.netPaint();
                 const chip = document.getElementById('w3d-online');
                 if (chip) {
                     chip.classList.toggle('hidden', !net.room);
@@ -7878,6 +7907,10 @@ Jawaban: B</pre>
                 this.clock.getDelta();
                 this.animate();
                 bumiWathan.firstVisit();
+                this._netWarned = false;
+                clearTimeout(this._netT1); clearTimeout(this._netT2);
+                this._netT1 = setTimeout(() => this.netPaint(), 1500);
+                this._netT2 = setTimeout(() => this.netPaint(), 9500);
             },
 
             exit(silent = false) {
